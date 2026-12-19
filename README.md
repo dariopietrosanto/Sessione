@@ -4,6 +4,11 @@ Pianificatore per la sessione d'esami, per macOS. Gli dici le materie, le date d
 tempo hai ogni giorno; Sessione ti dice cosa studiare oggi, quando ripassare e quanto sei pronto per
 ogni esame, e rifà il piano da solo quando salti un giorno o cambia una data.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/oggi-scuro.png">
+  <img alt="La schermata Oggi: l'attività da fare adesso, le altre del giorno, gli esami con la preparazione prevista e cosa c'è domani" src="docs/screenshots/oggi.png">
+</picture>
+
 - **Oggi**: le attività del giorno (studio, esercizi, ripassi, quiz) con il cronometro, il PDF
   aperto alla pagina giusta e l'avanzamento della giornata.
 - **Piano**: i giorni fino all'ultimo esame, con le finestre di ripasso finale.
@@ -17,6 +22,14 @@ ogni esame, e rifà il piano da solo quando salti un giorno o cambia una data.
   materie, ti interroga e cambia esami e orari quando glielo dici.
 
 L'app è in italiano. Funziona su macOS 15 o successivo, su Mac con Apple silicon o Intel.
+
+| Piano | Preparazione |
+|---|---|
+| ![Il piano: fattibilità di ogni esame e carico di studio giorno per giorno fino all'ultimo esame](docs/screenshots/piano.png) | ![La preparazione di un esame: pronto oggi, previsto all'esame, copertura, memoria, esercizi, quiz e andamento](docs/screenshots/preparazione.png) |
+| **Ripasso e quiz** | **Materie** |
+| ![Ripasso e quiz: quiz del giorno, test di preparazione, simulazione a tempo e risultati recenti per ogni materia](docs/screenshots/ripasso.png) | ![Una materia: argomenti studiati, memoria e prossimo ripasso di ciascuno](docs/screenshots/materie.png) |
+
+Le schermate usano materie e dati d'esempio.
 
 ## Installazione
 
@@ -104,6 +117,9 @@ account Claude: nessuna chiave API nell'app, e Sessione non passa da altri serve
 2. In Sessione: **⌘J** apre la chat. Puoi chiedere cosa fare e perché, farti interrogare, o dire un
    cambiamento («l'esame è il 9 febbraio», «sabato non posso»): Claude aggiorna esami, orari e
    argomenti e il piano si ricalcola.
+
+   ![La chat con Claude accanto alla schermata Oggi: alla domanda «Sono pronto per il prossimo esame?» Claude legge il piano e risponde con preparazione attuale, prevista e argomenti coperti](docs/screenshots/claude.png)
+
 3. Facoltativo: lo stesso eseguibile, avviato con `--mcp`, è un server MCP con gli strumenti per
    leggere e cambiare il piano. Per usarlo anche dal tuo Claude Code: Impostazioni → Claude →
    «Aggiungi a Claude Code», cioè

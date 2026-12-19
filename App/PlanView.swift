@@ -79,13 +79,19 @@ struct PlanView: View {
                         RuleMark(x: .value("Esame", Day.date(e.day), unit: .day))
                             .foregroundStyle(Color(hex: model.state.courseMeta[e.courseId]?.color ?? "#888"))
                             .lineStyle(StrokeStyle(lineWidth: 2))
-                            .annotation(position: .top, alignment: .leading) {
+                            .annotation(position: .top, alignment: .leading,
+                                        overflowResolution: .init(x: .fit(to: .plot), y: .disabled)) {
                                 Text(model.state.short(e.courseId)).font(.caption2.weight(.bold))
                             }
                     }
                 }
                 .chartForegroundStyleScale(domain: domain, range: colors)
-                .chartYAxisLabel("ore")
+                .chartYAxis {
+                    AxisMarks(position: .trailing) { v in
+                        AxisGridLine()
+                        AxisValueLabel { if let h = v.as(Double.self) { Text("\(h.formatted(.number.precision(.fractionLength(0...1)))) h") } }
+                    }
+                }
                 .frame(height: 170)
             }
         }

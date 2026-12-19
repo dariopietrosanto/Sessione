@@ -65,6 +65,9 @@ final class ClaudeChat: ObservableObject {
         var env = ProcessInfo.processInfo.environment
         env["CLAUDECODE"] = nil
         env["CLAUDE_CODE_ENTRYPOINT"] = nil
+        // Le versioni recenti di Claude Code collegano i server MCP in background: con -p la risposta
+        // partirebbe prima che gli strumenti di Sessione siano disponibili. Così aspetta il collegamento.
+        env["MCP_CONNECTION_NONBLOCKING"] = "0"
         let extra = ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"]
         env["PATH"] = (extra + [env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
         return env
@@ -363,8 +366,9 @@ final class ClaudeChat: ObservableObject {
         conciso: la chat è un pannello laterale stretto, quindi paragrafi brevi ed elenchi puntati, niente \
         tabelle né titoli. Oggi è \(Day.long(t)) (\(t)).
 
-        Il server MCP «sessione» legge e modifica il piano. Prima di rispondere su piano, esami o \
-        preparazione chiama get_overview: non inventare date, ore o percentuali.
+        Il server MCP «sessione» legge e modifica il piano: i suoi strumenti si chiamano \
+        mcp__sessione__<nome> (qui sotto solo <nome>). Prima di rispondere su piano, esami o \
+        preparazione chiama mcp__sessione__get_overview: non inventare date, ore o percentuali.
         - Quando l'utente comunica un cambiamento (data d'esame nuova o spostata, appello scelto o \
         annullato, giorni in cui non può studiare o ore diverse, capitoli già studiati, argomenti fuori \
         programma o non ancora spiegati) applicalo subito con gli strumenti: la sua richiesta è il consenso. \

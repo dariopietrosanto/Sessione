@@ -6,15 +6,29 @@ struct ChatPanel: View {
     @EnvironmentObject var chat: ClaudeChat
     @FocusState private var focused: Bool
 
-    static let suggestions: [(String, String)] = [
-        ("sun.max", "Cosa devo fare oggi, e perché?"),
-        ("arrow.uturn.backward", "Ieri non ho seguito il piano: come recupero?"),
-        ("calendar.badge.clock", "L'appello di Distributed Systems è stato spostato al 9 febbraio"),
-        ("moon.zzz", "Il 20 e il 21 dicembre non posso studiare"),
-        ("checkmark.seal", "Di Distributed Systems ho già studiato bene i capitoli 1–4"),
-        ("gauge.with.dots.needle.67percent", "Sono pronto per il prossimo esame?"),
-        ("questionmark.bubble", "Interrogami su MPLS, una domanda alla volta"),
-    ]
+    /// Esempi di richieste, presi dagli esami e dalle materie di chi usa l'app.
+    var suggestions: [(String, String)] {
+        var s: [(String, String)] = [
+            ("sun.max", "Cosa devo fare oggi, e perché?"),
+            ("arrow.uturn.backward", "Ieri non ho seguito il piano: come recupero?"),
+        ]
+        let next = model.state.activeExams.filter { $0.day >= model.today }.min { $0.day < $1.day }
+        let course = next.flatMap { model.catalog.courses[$0.courseId] }
+        if let c = course {
+            s.append(("calendar.badge.clock", "L'esame di \(c.name) è stato spostato di una settimana"))
+        }
+        s.append(("moon.zzz", "Domani e dopodomani non posso studiare"))
+        if let c = course, c.topics.count >= 3 {
+            s.append(("checkmark.seal", "Di \(c.name) ho già studiato bene i primi tre argomenti"))
+        }
+        s.append(("gauge.with.dots.needle.67percent", "Sono pronto per il prossimo esame?"))
+        let last = model.state.topics.filter { $0.value.studiedOn != nil && model.catalog.topics[$0.key] != nil }
+            .max { ($0.value.studiedOn ?? "", $0.key) < ($1.value.studiedOn ?? "", $1.key) }
+        if let id = last?.key, let t = model.catalog.topics[id] {
+            s.append(("questionmark.bubble", "Interrogami su «\(t.title)», una domanda alla volta"))
+        }
+        return s
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,7 +79,7 @@ struct ChatPanel: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Self.suggestions, id: \.1) { s in
+                    ForEach(suggestions, id: \.1) { s in
                         Button {
                             chat.send(s.1)
                         } label: {

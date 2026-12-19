@@ -1,0 +1,7 @@
+# Firma con il tuo account sviluppatore Apple: copia questo file in Config/Signing.local
+# (che git ignora) e compila con ./build.sh. Senza il file l'app è firmata ad hoc, senza account.
+#
+# Identità di firma, come la elenca `security find-identity -v -p codesigning`
+SESSIONE_SIGN_IDENTITY="Apple Development"
+# Gruppo di app condiviso da app e widget: l'ID del tuo team seguito da un punto e un nome
+SESSIONE_APP_GROUP="TEAMID.it.sessione"

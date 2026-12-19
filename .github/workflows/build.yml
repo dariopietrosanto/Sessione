@@ -1,0 +1,44 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Xcode
+        run: xcodebuild -version
+
+      - name: Build the DMG (ad-hoc signed, Apple silicon + Intel)
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export SESSIONE_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          export SESSIONE_BUILD="$GITHUB_RUN_NUMBER"
+          ./build.sh --dmg
+          lipo -archs build/Release/Sessione.app/Contents/MacOS/Sessione
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sessione-dmg
+          path: build/*.dmg
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/*.dmg \
+            --title "Sessione ${GITHUB_REF_NAME#v}" \
+            --notes "Scarica il DMG, trascina Sessione in Applicazioni e, la prima volta, aprila da Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è firmata con un account sviluppatore Apple). Istruzioni complete nel README."

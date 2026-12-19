@@ -151,7 +151,8 @@ di app: `build.sh` firma con quelli e i dati stanno nel contenitore del gruppo. 
 
 Struttura: `App/` (app SwiftUI, chat e server MCP), `Shared/` (modelli, pianificatore, memoria,
 libreria delle materie; usati anche dal widget), `Widget/` (WidgetKit), `Config/` (Info.plist ed
-entitlements).
+entitlements), `tools/make_icon.swift` (disegna l'icona: `swift tools/make_icon.swift
+App/Assets.xcassets/AppIcon.appiconset`).
 
 ## Rilasci
 

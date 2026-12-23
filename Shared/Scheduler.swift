@@ -186,6 +186,7 @@ struct Scheduler {
             let dayKey = Day.add(today, d)
             var tasks: [StudyTask] = []
             var cap = caps[d]
+            var kept: [StudyTask] = []      // oggi, quando si rigenera: le attività già fatte
             var counter = 0
             var used = Set<String>()
 
@@ -195,16 +196,19 @@ struct Scheduler {
 
             if d == 0, let ex = existingToday, !regenerateToday {
                 for t in ex.tasks where !t.done { apply(t, day: 0) }
-                var kept = ex
-                kept.capacity = caps[0]
-                kept.note = state.availability.notes[dayKey]
-                days.append(kept)
+                var same = ex
+                same.capacity = caps[0]
+                same.note = state.availability.notes[dayKey]
+                days.append(same)
                 continue
             }
             if d == 0, let ex = existingToday {
-                let kept = ex.tasks.filter { $0.done }
+                kept = ex.tasks.filter { $0.done }
                 tasks = kept
                 cap = max(0, cap - kept.reduce(0) { $0 + $1.minutes })
+                for t in kept where t.kind == .finalReview {
+                    if let eid = t.examId { finalReviewed[eid, default: []].formUnion(t.topicIds ?? t.topicId.map { [$0] } ?? []) }
+                }
                 counter = 100
                 used = Set(kept.map(\.id))     // i nuovi id non devono ripetere quelli delle attività già fatte
             }
@@ -255,7 +259,7 @@ struct Scheduler {
                               examId: e.exam.id, title: "\(meta(e.exam.courseId)) — \(e.exam.title)",
                               detail: e.exam.confirmed ? "In bocca al lupo!" : "Data da confermare", minutes: 0))
             }
-            if !todaysExams.isEmpty { cap = cap / 4 }
+            if !todaysExams.isEmpty { cap = max(0, caps[d] / 4 - kept.reduce(0) { $0 + $1.minutes }) }
 
             // 2. Finestra finale
             let windows = exams.filter { d >= $0.windowStart && d < $0.offset }
@@ -269,7 +273,8 @@ struct Scheduler {
                     add(studyTask(t, minutes: m, kind: .recovery, examId: eid))
                     share -= m
                 }
-                if k == fw.exam.finalDays && share >= 60 && fw.exam.finalDays >= 2 {
+                func alreadyDone(_ kind: TaskKind) -> Int { kept.filter { $0.kind == kind && $0.examId == eid }.count }
+                if k == fw.exam.finalDays && share >= 60 && fw.exam.finalDays >= 2 && alreadyDone(.mock) == 0 {
                     let m = min(120, max(60, share / 2))
                     add(StudyTask(id: newId(.mock, eid), day: dayKey, courseId: fw.exam.courseId, kind: .mock, examId: eid,
                                   title: "Simulazione \(meta(fw.exam.courseId)) — \(fw.exam.title)",
@@ -292,7 +297,7 @@ struct Scheduler {
                         finalReviewed[eid, default: []].formUnion(ids)
                         share -= m
                     }
-                    if share >= 10 {
+                    if share >= 10 && alreadyDone(.quiz) == 0 {
                         let m = min(share, 15)
                         add(StudyTask(id: newId(.quiz, eid), day: dayKey, courseId: fw.exam.courseId, kind: .quiz, examId: eid,
                                       title: "Quiz finale \(meta(fw.exam.courseId))", detail: "Domande più sbagliate finora",
@@ -300,7 +305,8 @@ struct Scheduler {
                     }
                 } else {
                     let daysLeft = max(1, k - 1)
-                    let perDay = Int(ceil(Double(candidates.count) / Double(daysLeft)))
+                    let reviewed = alreadyDone(.finalReview)
+                    let perDay = Int(ceil(Double(candidates.count + reviewed) / Double(daysLeft))) - reviewed
                     var n = 0
                     while n < perDay, !candidates.isEmpty, share >= 20 {
                         let t = candidates.removeFirst()
@@ -318,7 +324,7 @@ struct Scheduler {
 
             // 3. Ripassi dilazionati
             if cap > 0 {
-                var budget = Int(Double(caps[d]) * 0.35)
+                var budget = Int(Double(caps[d]) * 0.35) - kept.filter { $0.kind == .review }.reduce(0) { $0 + $1.minutes }
                 func nearest(_ id: String) -> Int? { topicExams[id]?.filter { $0 > d }.min() }
                 let due = topics.values.filter { t in
                     guard t.studied, t.last != d, nearest(t.id) != nil else { return false }
@@ -344,7 +350,7 @@ struct Scheduler {
             if cap >= 15 {
                 let isSunday = Day.weekdayIndex(dayKey) == 6
                 var quizCourses: [String] = []
-                var added = 0
+                var added = kept.filter { $0.kind.isQuizLike }.count
                 let maxQuiz = cap >= 90 ? 2 : 1
                 for e in exams where e.offset > d {
                     guard added < maxQuiz else { break }
@@ -392,6 +398,7 @@ struct Scheduler {
                 cands.sort { $0.rate > $1.rate }
                 var chosen: [(stream: Stream, rate: Double, rem: Int)] = []
                 var courses = Set(tasks.filter { $0.kind == .recovery || $0.kind == .finalReview || $0.kind == .mock }.map(\.courseId))
+                courses.formUnion(kept.filter { $0.kind == .study || $0.kind == .practice }.map(\.courseId))
                 for c in cands {
                     let cid = c.stream.exam.exam.courseId
                     if !courses.contains(cid) && courses.count >= maxCourses { continue }

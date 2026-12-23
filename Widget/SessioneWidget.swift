@@ -237,6 +237,16 @@ struct SmallView: View {
     }
 }
 
+/// Quante attività ancora da fare restano fuori da quelle mostrate (le non fatte vengono per prime).
+struct HiddenTasks: View {
+    let tasks: [StudyTask]
+    let shown: Int
+    var body: some View {
+        let n = tasks.dropFirst(shown).filter { !$0.done }.count
+        if n > 0 { Text(n == 1 ? "+ un'altra" : "+ altre \(n)").font(.caption2).foregroundStyle(.secondary) }
+    }
+}
+
 struct MediumView: View {
     let entry: StudyEntry
     let state: AppState
@@ -267,9 +277,15 @@ struct MediumView: View {
             VStack(alignment: .leading, spacing: 5) {
                 if let f = state.focusSession, f.isActive() {
                     FocusBanner(session: f, state: state, compact: true)
-                    ForEach(tasks.filter { $0.id != f.taskId }.prefix(2)) { t in TaskLine(task: t, state: state, compact: true, showStart: false) }
+                    let others = tasks.filter { $0.id != f.taskId }
+                    ForEach(others.prefix(2)) { t in TaskLine(task: t, state: state, compact: true, showStart: false) }
+                    HiddenTasks(tasks: others, shown: 2)
                 } else {
-                    Text(Day.long(entry.day)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(Day.long(entry.day)).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 4)
+                        HiddenTasks(tasks: tasks, shown: 4)
+                    }
                     if tasks.isEmpty {
                         Text("Nessuna attività oggi").font(.callout).foregroundStyle(.secondary)
                     }
@@ -287,6 +303,7 @@ struct LargeView: View {
     var body: some View {
         let plan = entry.plan
         let tasks = state.widgetTasks(day: entry.day)
+        let shown = state.focusSession?.isActive() == true ? 5 : 7
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Day.long(entry.day)).font(.headline)
@@ -301,10 +318,10 @@ struct LargeView: View {
             } else {
                 Divider()
             }
-            ForEach(tasks.prefix(state.focusSession?.isActive() == true ? 5 : 7)) { t in
+            ForEach(tasks.prefix(shown)) { t in
                 TaskLine(task: t, state: state, showStart: state.focusSession?.isActive() != true)
             }
-            if tasks.count > 7 { Text("+ altre \(tasks.count - 7)").font(.caption2).foregroundStyle(.secondary) }
+            HiddenTasks(tasks: tasks, shown: shown)
             Spacer(minLength: 0)
             Divider()
             Text("PREPARAZIONE").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)

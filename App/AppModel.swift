@@ -69,13 +69,10 @@ final class AppModel: ObservableObject {
         replanIfContentChanged()
     }
 
-    /// Se argomenti o durate sono cambiati, rifà anche le attività di oggi (tenendo quelle già fatte),
-    /// così una stima vecchia non resta nel piano della giornata.
+    /// Ricalcola il piano con i contenuti attuali; la giornata di oggi cambia solo se non è ancora iniziata.
     private func replanIfContentChanged() {
-        let sig = catalog.planSignature
-        let changed = state.contentSignature != sig
-        state.contentSignature = sig
-        replan(force: changed)
+        state.replanAfterContentChange(catalog: catalog, today: today)
+        save()
     }
 
     // MARK: - Libreria delle materie

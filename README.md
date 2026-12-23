@@ -102,7 +102,8 @@ I percorsi relativi partono dalla cartella del pacchetto (o da `repo`, se c'è).
   giorno d'esame leggero; finestra finale prima di ogni esame (recupero, simulazione, ripasso di
   tutto, vigilia leggera); ripassi quando la memoria stimata scende sotto la soglia; quiz ogni
   giorno; studio nuovo ripartito tra gli esami secondo il ritmo che ciascuno richiede. Le attività
-  di oggi restano fisse; il resto si ricalcola a ogni cambiamento.
+  di oggi restano fisse; il resto si ricalcola a ogni cambiamento. Se il materiale cambia a giornata
+  iniziata, le novità entrano da domani; per averne ancora oggi c'è «Ripianifica oggi».
 - **Memoria** (`Shared/Memory.swift`): curva dell'oblio a potenza, in stile FSRS. Ogni argomento e
   ogni scheda hanno una stabilità che cresce a ogni ripasso riuscito.
 - **Preparazione**: argomenti studiati × memoria, corretti da esercizi, ripassi e risposte reali ai

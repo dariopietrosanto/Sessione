@@ -21,13 +21,32 @@ extension AppState {
     mutating func replan(catalog: Catalog, today: String, force: Bool = false) {
         courseMeta = catalog.meta()
         repairDuplicateTaskIds()
-        let existing = dayPlan(today)
+        var existing = dayPlan(today)
         let regenerate = force || !(existing?.frozen ?? false)
+        if !regenerate, !catalog.topics.isEmpty {
+            // la giornata resta com'è, tranne le attività su argomenti che non esistono più
+            existing?.tasks.removeAll { t in !t.done && (t.topicId.map { catalog.topics[$0] == nil } ?? false) }
+        }
         let result = Scheduler(catalog: catalog, state: self, today: today).run(existingToday: existing, regenerateToday: regenerate)
         let past = plan.filter { $0.day < today }.suffix(150)
         plan = Array(past) + result.days
         planGeneratedAt = Date()
         updateReadiness(result.projections, catalog: catalog, today: today)
+    }
+
+    /// Ricalcolo dopo un cambiamento di argomenti o durate (appunti aggiornati, materie aggiunte o tolte).
+    /// Una giornata ancora intatta si rigenera, così non restano stime vecchie; se è già iniziata resta
+    /// com'è e le novità entrano da domani: chi ha finito non deve ritrovarsi altre attività.
+    mutating func replanAfterContentChange(catalog: Catalog, today: String) {
+        let sig = catalog.planSignature
+        let changed = contentSignature != sig
+        contentSignature = sig
+        replan(catalog: catalog, today: today, force: changed && !dayStarted(today))
+    }
+
+    /// C'è già un'attività fatta, del tempo cronometrato o un blocco in corso.
+    func dayStarted(_ day: String) -> Bool {
+        (dayPlan(day)?.tasks.contains { $0.done || (taskTimed?[$0.timerKey] ?? 0) > 0 } ?? false) || focusSession != nil
     }
 
     private mutating func updateReadiness(_ projections: [String: Scheduler.Projection], catalog: Catalog, today: String) {

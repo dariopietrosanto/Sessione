@@ -137,6 +137,11 @@ final class FocusTimer: ObservableObject {
         lastTick = Date()
     }
 
+    /// Titolo e riferimenti aggiornati dell'attività in corso (il materiale è cambiato): il tempo non cambia.
+    func update(_ fresh: StudyTask) {
+        if task?.id == fresh.id { task = fresh }
+    }
+
     func togglePause() {
         guard isRunning else { return }
         if paused {

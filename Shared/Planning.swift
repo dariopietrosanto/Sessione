@@ -38,6 +38,7 @@ extension AppState {
     /// Una giornata ancora intatta si rigenera, così non restano stime vecchie; se è già iniziata resta
     /// com'è e le novità entrano da domani: chi ha finito non deve ritrovarsi altre attività.
     mutating func replanAfterContentChange(catalog: Catalog, today: String) {
+        noteNewTopics(catalog: catalog, today: today)
         let sig = catalog.planSignature
         let changed = contentSignature != sig
         contentSignature = sig
@@ -47,6 +48,44 @@ extension AppState {
     /// C'è già un'attività fatta, del tempo cronometrato o un blocco in corso.
     func dayStarted(_ day: String) -> Bool {
         (dayPlan(day)?.tasks.contains { $0.done || (taskTimed?[$0.timerKey] ?? 0) > 0 } ?? false) || focusSession != nil
+    }
+
+    /// Un esame con un programma scelto a mano non riceve da solo i capitoli aggiunti dopo al materiale:
+    /// si annotano qui, e «Oggi» chiede se aggiungerli. Gli esami su tutto il corso li hanno già.
+    private mutating func noteNewTopics(catalog: Catalog, today: String) {
+        guard !catalog.topics.isEmpty else { return }
+        let ids = Set(catalog.topics.keys)
+        if let known = knownTopics.map(Set.init) {
+            let added = ids.subtracting(known)
+            for e in exams where !added.isEmpty && !e.done && e.day >= today {
+                guard let scope = e.topicIds else { continue }
+                let fresh = (catalog.courses[e.courseId]?.topics ?? []).map(\.id)
+                    .filter { added.contains($0) && !scope.contains($0) }
+                if !fresh.isEmpty { newTopics = (newTopics ?? [:]).merging([e.id: fresh]) { $0 + $1 } }
+            }
+            // l'unione: una materia tolta e poi rimessa non porta argomenti «nuovi»
+            knownTopics = known.union(ids).sorted()
+        } else {
+            knownTopics = ids.sorted()
+        }
+    }
+
+    /// Argomenti nuovi del materiale, fuori dal programma dell'esame, su cui non si è ancora deciso.
+    func newTopics(for exam: Exam, catalog: Catalog) -> [TopicContent] {
+        guard let scope = exam.topicIds, let ids = newTopics?[exam.id] else { return [] }
+        return (catalog.courses[exam.courseId]?.topics ?? []).filter {
+            ids.contains($0.id) && !scope.contains($0.id) && !progress($0.id).excluded
+        }
+    }
+
+    /// Aggiunge al programma dell'esame gli argomenti nuovi, oppure li lascia fuori.
+    mutating func decideNewTopics(examId: String, add: Bool, catalog: Catalog) {
+        if add, let i = exams.firstIndex(where: { $0.id == examId }), let scope = exams[i].topicIds {
+            let wanted = Set(scope).union(newTopics(for: exams[i], catalog: catalog).map(\.id))
+            let all = (catalog.courses[exams[i].courseId]?.topics ?? []).map(\.id)
+            exams[i].topicIds = all.allSatisfy(wanted.contains) ? nil : all.filter(wanted.contains)
+        }
+        newTopics?[examId] = nil
     }
 
     private mutating func updateReadiness(_ projections: [String: Scheduler.Projection], catalog: Catalog, today: String) {

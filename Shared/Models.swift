@@ -356,6 +356,8 @@ struct AppState: Codable {
     var contentSignature: String?
     var focusSession: FocusSession?          // blocco di concentrazione in corso (per il widget)
     var taskTimed: [String: Int]?            // minuti cronometrati per attività (chiave: StudyTask.timerKey)
+    var knownTopics: [String]?               // argomenti già visti nel materiale (per riconoscere quelli nuovi)
+    var newTopics: [String: [String]]?       // esame con un programma scelto a mano -> argomenti nuovi da decidere
 
     func dayPlan(_ day: String) -> DayPlan? { plan.first { $0.day == day } }
 

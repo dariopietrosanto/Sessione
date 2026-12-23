@@ -54,6 +54,7 @@ struct TodayView: View {
             ExamDayBanner(task: exam)
         }
         CheckInCard()
+        NewTopicsCard()
         if !onboardingDismissed && model.state.topics.values.filter(\.isStudied).isEmpty {
             onboarding
         }
@@ -230,6 +231,50 @@ struct CheckInCard: View {
                             dismissed = last.day
                         } label: { Label("Rivedi con Claude", systemImage: "sparkles") }
                             .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Capitoli nuovi nel materiale
+
+/// Un esame con un programma scelto a mano non riceve da solo i capitoli aggiunti agli appunti: si chiede qui.
+struct NewTopicsCard: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ForEach(model.state.exams.filter { !$0.done && $0.day >= model.today }) { exam in
+            let topics = model.state.newTopics(for: exam, catalog: model.catalog)
+            if !topics.isEmpty {
+                let minutes = topics.reduce(0) { sum, t in
+                    let p = model.state.progress(t.id)
+                    return sum + model.catalog.studyMinutes(t, p) + model.catalog.practiceMinutes(t, p)
+                }
+                Card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: "text.badge.plus").font(.title2).foregroundStyle(model.state.color(exam.courseId))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(topics.count == 1 ? "Un capitolo nuovo in \(model.state.short(exam.courseId))"
+                                                       : "\(topics.count) capitoli nuovi in \(model.state.short(exam.courseId))")
+                                    .font(.headline)
+                                Text(topics.map { "\($0.number). \($0.title)" }.joined(separator: " · "))
+                                    .font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text("Non \(topics.count == 1 ? "è" : "sono") nel programma di «\(exam.title)» (\(Day.dayMonth(exam.day))): \(formatMinutes(minutes)) tra studio ed esercizi.")
+                                    .font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        HStack {
+                            Spacer()
+                            Button("Lascia fuori") { model.decideNewTopics(exam, add: false) }
+                            Button("Aggiungi al programma") { model.decideNewTopics(exam, add: true) }
+                                .buttonStyle(.borderedProminent)
+                        }
                     }
                 }
             }

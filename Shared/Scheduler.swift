@@ -182,6 +182,57 @@ struct Scheduler {
             return Projection(readiness: wSum > 0 ? val / wSum : 0, unplannedMinutes: unplanned)
         }
 
+        /// Testo di un blocco di studio e se è l'ultimo dell'argomento.
+        func studyText(_ t: SimTopic, minutes m: Int, kind: TaskKind) -> (detail: String, final: Bool) {
+            let before = Double(t.studyDone) / Double(max(1, t.studyTotal))
+            let after = min(1, Double(t.studyDone + m) / Double(max(1, t.studyTotal)))
+            let final = t.studyDone + m >= t.studyTotal - 5
+            let detail: String
+            if let ref = t.notesRef {
+                // primo studio sugli appunti completi, chiusura sulla guida con l'autoverifica
+                let guide = "guida cap. \(t.number) e autoverifica"
+                if before == 0 && final {
+                    detail = "Appunti completi \(ref), poi \(guide)"
+                } else if final {
+                    detail = "Ultimo blocco: finisci gli appunti (\(ref)), poi \(guide) · \(Int(before * 100))% → 100%"
+                } else {
+                    detail = "Appunti completi \(ref) · avanzamento \(Int(before * 100))% → \(Int(after * 100))%"
+                }
+            } else if before == 0 && final {
+                detail = t.place.map { "\($0) · argomento intero" } ?? "Cap. \(t.number) · capitolo intero"
+            } else {
+                detail = "\(t.place ?? "Cap. \(t.number)") · avanzamento \(Int(before * 100))% → \(Int(after * 100))%"
+            }
+            return (kind == .recovery ? "Da completare prima dell'esame · " + detail : detail, final)
+        }
+        func practiceText(_ t: SimTopic) -> String {
+            let kindText = t.questions > 0 ? "esercizi del capitolo e domande di autoverifica a voce" : "esercizi e applicazione pratica"
+            return "\(t.place ?? "Guida cap. \(t.number)") · \(kindText)"
+        }
+        func reviewPlace(_ t: SimTopic) -> String { t.place.map { "ripassa \($0)" } ?? "rileggi la guida (cap. \(t.number))" }
+
+        /// Un'attività di oggi ancora da fare, con titolo e riferimenti presi dal materiale attuale:
+        /// l'attività e i suoi minuti non cambiano.
+        func refreshed(_ task: StudyTask) -> StudyTask {
+            guard let id = task.topicId, let t = topics[id] else { return task }
+            var new = task
+            new.title = t.title
+            switch task.kind {
+            case .study, .recovery:
+                if !t.studied { (new.detail, new.isFinalChunk) = studyText(t, minutes: task.minutes, kind: task.kind) }
+            case .practice:
+                new.detail = practiceText(t)
+            case .review:
+                // la ritenzione resta quella stimata quando il ripasso è stato messo in programma
+                if let r = task.detail.range(of: "(?<= · )(rileggi la guida|ripassa ).*(?=, poi rispondi)", options: .regularExpression) {
+                    new.detail.replaceSubrange(r, with: reviewPlace(t))
+                }
+            default:
+                break
+            }
+            return new
+        }
+
         for d in 0...horizon {
             let dayKey = Day.add(today, d)
             var tasks: [StudyTask] = []
@@ -195,8 +246,11 @@ struct Scheduler {
             }
 
             if d == 0, let ex = existingToday, !regenerateToday {
-                for t in ex.tasks where !t.done { apply(t, day: 0) }
                 var same = ex
+                for i in same.tasks.indices where !same.tasks[i].done {
+                    same.tasks[i] = refreshed(same.tasks[i])
+                    apply(same.tasks[i], day: 0)
+                }
                 same.capacity = caps[0]
                 same.note = state.availability.notes[dayKey]
                 days.append(same)
@@ -228,28 +282,9 @@ struct Scheduler {
                 return id
             }
             func studyTask(_ t: SimTopic, minutes m: Int, kind: TaskKind, examId: String?) -> StudyTask {
-                let before = Double(t.studyDone) / Double(max(1, t.studyTotal))
-                let after = min(1, Double(t.studyDone + m) / Double(max(1, t.studyTotal)))
-                let final = t.studyDone + m >= t.studyTotal - 5
-                let detail: String
-                if let ref = t.notesRef {
-                    // primo studio sugli appunti completi, chiusura sulla guida con l'autoverifica
-                    let guide = "guida cap. \(t.number) e autoverifica"
-                    if before == 0 && final {
-                        detail = "Appunti completi \(ref), poi \(guide)"
-                    } else if final {
-                        detail = "Ultimo blocco: finisci gli appunti (\(ref)), poi \(guide) · \(Int(before * 100))% → 100%"
-                    } else {
-                        detail = "Appunti completi \(ref) · avanzamento \(Int(before * 100))% → \(Int(after * 100))%"
-                    }
-                } else if before == 0 && final {
-                    detail = t.place.map { "\($0) · argomento intero" } ?? "Cap. \(t.number) · capitolo intero"
-                } else {
-                    detail = "\(t.place ?? "Cap. \(t.number)") · avanzamento \(Int(before * 100))% → \(Int(after * 100))%"
-                }
+                let text = studyText(t, minutes: m, kind: kind)
                 return StudyTask(id: newId(kind, t.id), day: dayKey, courseId: t.courseId, kind: kind, topicId: t.id,
-                                 examId: examId, title: t.title, detail: kind == .recovery ? "Da completare prima dell'esame · " + detail : detail,
-                                 minutes: m, isFinalChunk: final)
+                                 examId: examId, title: t.title, detail: text.detail, minutes: m, isFinalChunk: text.final)
             }
 
             // 1. Esami del giorno
@@ -340,7 +375,7 @@ struct Scheduler {
                     let r = t.r(d)
                     add(StudyTask(id: newId(.review, t.id), day: dayKey, courseId: t.courseId, kind: .review, topicId: t.id,
                                   title: t.title,
-                                  detail: (t.focus ? "Focus · " : "") + "Ritenzione stimata \(Int(r * 100))% · " + (t.place.map { "ripassa \($0)" } ?? "rileggi la guida (cap. \(t.number))") + ", poi rispondi senza guardare",
+                                  detail: (t.focus ? "Focus · " : "") + "Ritenzione stimata \(Int(r * 100))% · \(reviewPlace(t)), poi rispondi senza guardare",
                                   minutes: m))
                     budget -= m
                 }
@@ -450,9 +485,8 @@ struct Scheduler {
                         if t1.studied && t1.practiceRemaining > 0 && t1.studiedDay != d && left >= 15 {
                             var m = min(left, t1.practiceRemaining)
                             if t1.practiceRemaining - m < 15 { m = t1.practiceRemaining }
-                            let kindText = t1.questions > 0 ? "esercizi del capitolo e domande di autoverifica a voce" : "esercizi e applicazione pratica"
                             add(StudyTask(id: newId(.practice, id), day: dayKey, courseId: t1.courseId, kind: .practice, topicId: id,
-                                          examId: eid, title: t1.title, detail: "\(t1.place ?? "Guida cap. \(t1.number)") · \(kindText)", minutes: m))
+                                          examId: eid, title: t1.title, detail: practiceText(t1), minutes: m))
                             left -= m
                             used += m
                         }

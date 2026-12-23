@@ -64,7 +64,7 @@ final class AppModel: ObservableObject {
             course.topics.filter { !oldTopics.contains($0.id) }.map { "\(course.short): \($0.title)" }
         }
         if !oldTopics.isEmpty && !added.isEmpty {
-            banner = "Nuovi argomenti: " + added.joined(separator: " · ") + ". Controlla il programma degli esami in Impostazioni."
+            banner = "Nuovi argomenti: " + added.joined(separator: " · ") + "."
         }
         replanIfContentChanged()
     }
@@ -72,7 +72,17 @@ final class AppModel: ObservableObject {
     /// Ricalcola il piano con i contenuti attuali; la giornata di oggi cambia solo se non è ancora iniziata.
     private func replanIfContentChanged() {
         state.replanAfterContentChange(catalog: catalog, today: today)
+        if let t = timer.task, let fresh = state.dayPlan(t.day)?.tasks.first(where: { $0.id == t.id }), fresh.title != t.title {
+            timer.update(fresh)
+            state.focusSession?.title = fresh.title
+        }
         save()
+    }
+
+    /// Argomenti nuovi da aggiungere (o no) al programma scelto a mano di un esame.
+    func decideNewTopics(_ exam: Exam, add: Bool) {
+        state.decideNewTopics(examId: exam.id, add: add, catalog: catalog)
+        replan()
     }
 
     // MARK: - Libreria delle materie
@@ -475,12 +485,16 @@ final class AppModel: ObservableObject {
     // MARK: - Esami e impostazioni
 
     func updateExam(_ exam: Exam) {
-        if let i = state.exams.firstIndex(where: { $0.id == exam.id }) { state.exams[i] = exam } else { state.exams.append(exam) }
+        if let i = state.exams.firstIndex(where: { $0.id == exam.id }) {
+            if state.exams[i].topicIds != exam.topicIds { state.newTopics?[exam.id] = nil }   // programma appena scelto
+            state.exams[i] = exam
+        } else { state.exams.append(exam) }
         replan()
     }
 
     func deleteExam(_ id: String) {
         state.exams.removeAll { $0.id == id }
+        state.newTopics?[id] = nil
         replan()
     }
 

@@ -305,6 +305,7 @@ final class MCPServer {
         let i = try examIndex(s, a["exam_id"])
         let e = s.exams.remove(at: i)
         s.history[e.id] = nil
+        s.newTopics?[e.id] = nil
         return "Eliminato \(catalog.courseShort(e.courseId)) «\(e.title)» del \(e.day)"
     }
 
@@ -312,9 +313,11 @@ final class MCPServer {
         let i = try examIndex(s, a["exam_id"])
         if let ids = a["topic_ids"] as? [String], !ids.isEmpty {
             s.exams[i].topicIds = try validTopics(ids, course: s.exams[i].courseId)
+            s.newTopics?[s.exams[i].id] = nil
             return "Programma di «\(s.exams[i].title)»: \(ids.count) argomenti"
         }
         s.exams[i].topicIds = nil
+        s.newTopics?[s.exams[i].id] = nil
         return "Programma di «\(s.exams[i].title)»: tutto il corso"
     }
 
@@ -438,6 +441,8 @@ final class MCPServer {
             "scope": e.topicIds.map { ids in ids.compactMap { catalog.topics[$0].map { "\($0.number). \($0.title)" } }.joined(separator: "; ") } ?? "tutto il corso",
         ]
         if let g = e.grade { d["grade"] = g }
+        let fresh = s.newTopics(for: e, catalog: catalog)
+        if !fresh.isEmpty { d["new_topics_outside_scope"] = fresh.map { ["id": $0.id, "title": "\($0.number). \($0.title)"] } }
         if let r = s.snapshot(e.id) {
             var rd: [String: Any] = [
                 "ready_now": pct(r.now), "projected_at_exam": pct(r.projected), "coverage": pct(r.coverage),

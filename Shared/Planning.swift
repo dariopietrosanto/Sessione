@@ -143,6 +143,106 @@ extension AppState {
     }
 }
 
+// MARK: - Anticipare a oggi il lavoro dei prossimi giorni
+
+/// Una quantità di lavoro che si può anticipare a oggi: le attività (l'ultima può essere una parte).
+struct AdvanceOffer: Hashable, Identifiable {
+    let day: String
+    let tasks: [StudyTask]
+    var minutes: Int { tasks.reduce(0) { $0 + $1.minutes } }
+    var id: Int { minutes }
+}
+
+extension AppState {
+    /// Si anticipano studio, esercizi, recuperi e ripassi. Quiz e simulazioni restano nel loro giorno, e un
+    /// ripasso non ha senso il giorno stesso in cui l'argomento è stato studiato o ripassato.
+    func canAdvance(_ t: StudyTask, today: String) -> Bool {
+        guard t.day > today, !t.done, let id = t.topicId else { return false }
+        switch t.kind {
+        case .study, .practice, .recovery: return true
+        case .review:
+            let p = progress(id)
+            guard p.lastReview != today && p.studiedOn != today else { return false }
+            return !(dayPlan(today)?.tasks.contains {
+                $0.kind != .practice && !$0.kind.isQuizLike && ($0.topicId == id || $0.topicIds?.contains(id) ?? false)
+            } ?? false)
+        default: return false
+        }
+    }
+
+    /// Il primo giorno dopo oggi con del lavoro da anticipare: di solito domani. Non si va oltre un esame.
+    func advanceable(today: String) -> AdvanceOffer? {
+        guard dayPlan(today) != nil else { return nil }
+        for p in plan where p.day > today && p.day <= Day.add(today, 7) {
+            if p.tasks.contains(where: { $0.kind == .exam }) { return nil }
+            let list = p.tasks.filter { canAdvance($0, today: today) }
+            // prima lo studio e gli esercizi, poi i ripassi: farli un giorno prima serve meno
+            if !list.isEmpty { return AdvanceOffer(day: p.day, tasks: list.filter { $0.kind != .review } + list.filter { $0.kind == .review }) }
+        }
+        return nil
+    }
+
+    /// Circa mezz'ora, un'ora, due ore, tutto: le scelte da mostrare, senza doppioni.
+    func advanceOffers(today: String) -> [AdvanceOffer] {
+        guard let all = advanceable(today: today) else { return [] }
+        var out: [AdvanceOffer] = []
+        for target in [30, 60, 120] {
+            let o = all.part(target)
+            if o.minutes > (out.last?.minutes ?? 0) && o.minutes < all.minutes { out.append(o) }
+        }
+        return out + [all]
+    }
+
+    /// Porta a oggi le attività scelte; il prossimo `replan` le toglie dal giorno da cui vengono.
+    mutating func advance(_ offer: AdvanceOffer, today: String) {
+        guard let i = plan.firstIndex(where: { $0.day == today }), let source = dayPlan(offer.day) else { return }
+        for t in offer.tasks where source.tasks.contains(where: { $0.id == t.id }) && canAdvance(t, today: today) {
+            if let j = plan[i].tasks.firstIndex(where: {
+                !$0.done && $0.advancedFrom == offer.day && $0.kind == t.kind && $0.topicId == t.topicId && $0.id != focusSession?.taskId
+            }) {
+                plan[i].tasks[j].minutes += t.minutes       // un altro pezzo della stessa attività
+                continue
+            }
+            var new = t
+            new.day = today
+            new.advancedFrom = offer.day
+            var n = 1
+            repeat {
+                new.id = "\(today)|\(t.kind.rawValue)|\(t.topicId ?? "")|a\(n)"
+                n += 1
+            } while plan[i].tasks.contains { $0.id == new.id }
+            plan[i].tasks.append(new)
+        }
+        plan[i].frozen = true
+    }
+
+    /// Rimette al suo giorno un'attività anticipata e non ancora fatta.
+    mutating func putBack(_ id: String, today: String) {
+        guard let i = plan.firstIndex(where: { $0.day == today }) else { return }
+        plan[i].tasks.removeAll { $0.id == id && $0.advancedFrom != nil && !$0.done }
+    }
+}
+
+extension AdvanceOffer {
+    /// Circa `minutes` di lavoro, nell'ordine: l'ultima attività si divide, se non ne resta un pezzetto.
+    func part(_ minutes: Int) -> AdvanceOffer {
+        var left = minutes
+        var out: [StudyTask] = []
+        for t in tasks where left >= 15 {
+            var new = t
+            if t.kind == .review {
+                guard t.minutes <= left + 10 else { continue }
+            } else {
+                new.minutes = min(t.minutes, max(left, 25))
+                if t.minutes - new.minutes < 20 { new.minutes = t.minutes }
+            }
+            out.append(new)
+            left -= new.minutes
+        }
+        return AdvanceOffer(day: day, tasks: out)
+    }
+}
+
 // MARK: - Modifiche agli argomenti (usate dall'app e da Claude)
 
 extension AppState {

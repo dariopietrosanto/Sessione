@@ -428,6 +428,24 @@ final class AppModel: ObservableObject {
         replan()
     }
 
+    /// Porta a oggi del lavoro dei prossimi giorni: quel giorno avrà altrettanto tempo in meno.
+    func advance(_ offer: AdvanceOffer) {
+        state.advance(offer, today: today)
+        replan()
+    }
+
+    /// Rimette al suo giorno un'attività anticipata.
+    func putBack(_ task: StudyTask) {
+        if timer.task?.id == task.id { timer.stop() }
+        state.putBack(task.id, today: today)
+        replan()
+    }
+
+    /// «domani», oppure «dom 27 dic».
+    func dayName(_ day: String) -> String {
+        Day.offset(from: today, to: day) == 1 ? "domani" : Day.short(day).lowercased()
+    }
+
     /// L'attività è ancora da fare nel piano (per non chiedere di nuovo la valutazione).
     func isPending(_ task: StudyTask) -> Bool {
         state.dayPlan(task.day)?.tasks.contains { ($0.id == task.id || $0.timerKey == task.timerKey) && !$0.done } ?? false

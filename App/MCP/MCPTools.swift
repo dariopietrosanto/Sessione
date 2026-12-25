@@ -69,6 +69,13 @@ enum MCPTools {
                 "task_id": ["type": "string"], "done": ["type": "boolean", "description": "Default true"],
                 "grade": ["type": "integer"], "confidence": ["type": "integer"],
              ], required: ["task_id"]),
+        tool("bring_forward",
+             "Bring study work from the next working day (usually tomorrow) forward to today, when the user has extra time today. That day gets the same amount of time less; if the work is not done today it goes back there by itself. Quizzes and exam simulations stay on their day. Give minutes (approximate) or task_ids of that day; omit both for everything. put_back_task_ids returns brought-forward tasks of today to their day.",
+             [
+                "minutes": ["type": "integer", "description": "About how much, at least 15"],
+                "task_ids": ["type": "array", "items": ["type": "string"]],
+                "put_back_task_ids": ["type": "array", "items": ["type": "string"]],
+             ]),
         tool("update_topics",
              "Update topics: 'studied' (already studied before, with confidence 1-5 and days_ago), 'reset' (back to not studied), 'focus'/'unfocus' (more frequent reviews), 'exclude'/'include' (not yet taught / not in the syllabus).",
              [

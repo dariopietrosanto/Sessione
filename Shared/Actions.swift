@@ -60,6 +60,22 @@ extension AppState {
         }
         plan[di].tasks[ti] = task
         plan[di].frozen = true
+        if done { removeFromSource(task) }
+    }
+
+    /// Un'attività anticipata ma finita dopo mezzanotte: il giorno da cui viene è già cominciato e la
+    /// contiene di nuovo, quindi si toglie da lì. (Per un giorno futuro ci pensa il pianificatore.)
+    private mutating func removeFromSource(_ task: StudyTask) {
+        guard let from = task.advancedFrom, let i = plan.firstIndex(where: { $0.day == from }), plan[i].frozen else { return }
+        func group(_ k: TaskKind) -> TaskKind { k == .recovery ? .study : k }
+        var left = task.minutes
+        for j in plan[i].tasks.indices.reversed() where left > 0 {
+            let t = plan[i].tasks[j]
+            guard !t.done, t.topicId == task.topicId, group(t.kind) == group(task.kind) else { continue }
+            let cut = min(left, t.minutes)
+            left -= cut
+            if t.minutes - cut < 10 { plan[i].tasks.remove(at: j) } else { plan[i].tasks[j].minutes -= cut }
+        }
     }
 
     /// Aggiorna una scheda dopo una risposta (1 = non sapevo … 4 = facile).

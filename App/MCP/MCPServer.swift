@@ -19,7 +19,8 @@ final class MCPServer {
     Sessione è il pianificatore di studio dell'utente (esami universitari). Il piano giornaliero \
     viene calcolato automaticamente da disponibilità, date d'esame, programma e memoria stimata: \
     non si modificano le singole attività future, si cambiano i vincoli (date, ore, argomenti \
-    già studiati, programma) e il piano si ricalcola da solo. Leggi sempre lo stato con \
+    già studiati, programma) e il piano si ricalcola da solo. Per studiare oggi una parte del lavoro \
+    dei prossimi giorni c'è bring_forward. Leggi sempre lo stato con \
     get_overview prima di rispondere su piano o esami. Date nel formato YYYY-MM-DD.
     """
 
@@ -104,6 +105,7 @@ final class MCPServer {
         case "set_task_done": return try mutate { try self.setTaskDone(&$0, a) }
         case "update_topics": return try mutate { try self.updateTopics(&$0, a) }
         case "set_topic_effort": return try mutate { try self.setEffort(&$0, a) }
+        case "bring_forward": return try mutate { try self.bringForward(&$0, a) }
         case "add_focus_point": return try mutate { try self.addFocus(&$0, a) }
         case "replan":
             let force = a["regenerate_today"] as? Bool ?? false
@@ -364,6 +366,27 @@ final class MCPServer {
         return "«\(task.title)» del \(day) segnata come \(done ? "fatta" : "da fare")"
     }
 
+    private func bringForward(_ s: inout AppState, _ a: [String: Any]) throws -> String {
+        if let ids = a["put_back_task_ids"] as? [String], !ids.isEmpty {
+            let tasks = s.dayPlan(today)?.tasks.filter { ids.contains($0.id) && $0.advancedFrom != nil && !$0.done } ?? []
+            guard !tasks.isEmpty else { throw ToolError("nessuna di queste attività è anticipata e ancora da fare") }
+            for t in tasks { s.putBack(t.id, today: today) }
+            return "Rimesse al loro giorno: " + tasks.map { "«\($0.title)» (\(formatMinutes($0.minutes)))" }.joined(separator: ", ")
+        }
+        guard let all = s.advanceable(today: today) else { throw ToolError("nei prossimi giorni non c'è studio da anticipare") }
+        let offer: AdvanceOffer
+        if let ids = a["task_ids"] as? [String], !ids.isEmpty {
+            offer = AdvanceOffer(day: all.day, tasks: all.tasks.filter { ids.contains($0.id) })
+            guard offer.tasks.count == ids.count else { throw ToolError("si possono anticipare solo queste attività del \(all.day): " + all.tasks.map(\.id).joined(separator: ", ")) }
+        } else if let m = a["minutes"] as? Int {
+            guard m >= 15 else { throw ToolError("minutes: almeno 15") }
+            offer = all.part(m)
+        } else { offer = all }
+        s.advance(offer, today: today)
+        return "Anticipati a oggi \(formatMinutes(offer.minutes)) da \(Day.short(offer.day)): " + offer.tasks.map { "«\($0.title)»" }.joined(separator: ", ")
+            + ". Quel giorno ha altrettanto tempo in meno."
+    }
+
     private func updateTopics(_ s: inout AppState, _ a: [String: Any]) throws -> String {
         guard let ids = a["topic_ids"] as? [String], !ids.isEmpty else { throw ToolError("topic_ids mancante") }
         guard let action = a["action"] as? String else { throw ToolError("action mancante") }
@@ -459,6 +482,7 @@ final class MCPServer {
         var d: [String: Any] = ["id": t.id, "course": catalog.courseShort(t.courseId), "kind": t.kind.rawValue,
                                 "title": t.title, "minutes": t.minutes, "done": t.done]
         if let tid = t.topicId { d["topic_id"] = tid }
+        if let from = t.advancedFrom { d["brought_forward_from"] = from }
         return d
     }
 

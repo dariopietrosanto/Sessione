@@ -182,6 +182,7 @@ struct StudyTask: Codable, Identifiable, Hashable {
     var doneAt: Date? = nil
     var grade: Int? = nil
     var undo: [String: TopicProgress]? = nil
+    var advancedFrom: String? = nil          // giorno da cui è stata anticipata a oggi
 }
 
 struct DayPlan: Codable, Hashable, Identifiable {
@@ -199,6 +200,8 @@ struct DayPlan: Codable, Hashable, Identifiable {
         return p == 0 ? 0 : Double(doneMinutes) / Double(p)
     }
     var workTasks: [StudyTask] { tasks.filter { $0.kind != .exam } }
+    /// Minuti anticipati a questo giorno da quelli dopo.
+    var advancedMinutes: Int { tasks.filter { $0.advancedFrom != nil }.reduce(0) { $0 + $1.minutes } }
 }
 
 // MARK: - Risultati e preparazione
@@ -285,13 +288,13 @@ extension StudyTask {
 
 extension AppState {
     /// Minuti già cronometrati su questa attività: quelli registrati per lo stesso argomento oggi,
-    /// meno quelli «spesi» dai blocchi dello stesso argomento già segnati come fatti.
+    /// meno quelli «spesi» dai blocchi dello stesso argomento già segnati come fatti o che vengono prima.
     func timed(_ task: StudyTask) -> Int {
         let total = taskTimed?[task.timerKey] ?? 0
         guard total > 0 else { return 0 }
-        let spent = dayPlan(task.day)?.tasks
-            .filter { $0.done && $0.id != task.id && $0.timerKey == task.timerKey }
-            .reduce(0) { $0 + $1.minutes } ?? 0
+        let same = dayPlan(task.day)?.tasks.filter { $0.timerKey == task.timerKey } ?? []
+        let at = same.firstIndex { $0.id == task.id } ?? 0
+        let spent = same.enumerated().filter { i, t in t.id != task.id && (t.done || i < at) }.reduce(0) { $0 + $1.element.minutes }
         return max(0, total - spent)
     }
 }

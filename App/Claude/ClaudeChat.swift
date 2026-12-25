@@ -37,7 +37,7 @@ final class ClaudeChat: ObservableObject {
 
     static let mutatingTools: Set<String> = [
         "update_exam", "add_exam", "delete_exam", "set_exam_scope", "set_availability", "set_weekly_hours",
-        "set_task_done", "update_topics", "set_topic_effort", "add_focus_point", "replan",
+        "set_task_done", "bring_forward", "update_topics", "set_topic_effort", "add_focus_point", "replan",
     ]
 
     init(model: AppModel) {
@@ -340,6 +340,7 @@ final class ClaudeChat: ObservableObject {
         case "set_availability": return running ? "Aggiorno la disponibilità…" : "Disponibilità aggiornata"
         case "set_weekly_hours": return running ? "Aggiorno l'orario…" : "Orario settimanale aggiornato"
         case "set_task_done": return running ? "Aggiorno l'attività…" : "Attività aggiornata"
+        case "bring_forward": return running ? "Anticipo il lavoro…" : "Lavoro anticipato"
         case "update_topics": return running ? "Aggiorno gli argomenti…" : "Argomenti aggiornati"
         case "set_topic_effort": return running ? "Aggiorno le durate…" : "Durate aggiornate"
         case "add_focus_point": return running ? "Aggiungo il punto…" : "Punto da curare aggiunto"
@@ -375,7 +376,8 @@ final class ClaudeChat: ObservableObject {
         Se è ambiguo (quale appello? quale capitolo?) fai prima una sola domanda breve.
         - Dopo una modifica riassumi in 1-3 righe cosa è cambiato e l'effetto: preparazione prevista \
         prima → dopo e lo studio che eventualmente non ci sta più (unplanned_study_min).
-        - Il piano si ricalcola da solo: non si spostano le singole attività. Se l'utente non ha rispettato \
+        - Il piano si ricalcola da solo: non si spostano le singole attività. Fa eccezione bring_forward: se \
+        oggi l'utente ha tempo in più e vuole portarsi avanti, anticipa a oggi il lavoro di domani. Se l'utente non ha rispettato \
         il piano guarda missed_last_7_days: chiedi se qualcosa era stato fatto ma non spuntato (allora \
         set_task_done), valuta l'impatto sugli esami e proponi rimedi concreti (ore in più in giorni precisi \
         con set_availability, passare all'appello successivo con update_exam, escludere argomenti, abbassare \

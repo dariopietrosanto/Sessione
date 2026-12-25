@@ -106,6 +106,9 @@ I percorsi relativi partono dalla cartella del pacchetto (o da `repo`, se c'è).
   iniziata, le novità entrano da domani; per averne ancora oggi c'è «Ripianifica oggi». Titoli e
   riferimenti delle attività di oggi ancora da fare seguono il materiale, e se compaiono capitoli
   nuovi fuori dal programma scelto per un esame, «Oggi» chiede se aggiungerli.
+- **Portarsi avanti**: se oggi hai tempo in più, «Anticipa a oggi» (nel riquadro «Domani», e a giornata
+  finita) porta qui mezz'ora, un'ora o tutto lo studio di domani. Domani avrai altrettanto tempo in
+  meno e non si riempie d'altro; ciò che non fai torna al suo giorno. Quiz e simulazioni non si spostano.
 - **Memoria** (`Shared/Memory.swift`): curva dell'oblio a potenza, in stile FSRS. Ogni argomento e
   ogni scheda hanno una stabilità che cresce a ogni ripasso riuscito.
 - **Preparazione**: argomenti studiati × memoria, corretti da esercizi, ripassi e risposte reali ai

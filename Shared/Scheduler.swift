@@ -16,6 +16,10 @@ import Foundation
 ///    (lavoro rimasto / tempo disponibile fino alla scadenza), al massimo N corsi al giorno,
 ///    blocchi di almeno 45 minuti. Così il corso più urgente avanza di più, ma tutti avanzano
 ///    (studio intercalato), e se resti indietro il piano si ricalcola da solo.
+///
+/// Lavoro anticipato a oggi (`StudyTask.advancedFrom`): si aggiunge alla giornata di oggi e si toglie
+/// da quella da cui viene, che per il resto si ripartisce come se quel lavoro ci fosse ancora. Se a fine
+/// giornata non è stato fatto, il giorno d'origine riprende tutto il suo tempo.
 struct Scheduler {
     let catalog: Catalog
     let state: AppState
@@ -78,6 +82,25 @@ struct Scheduler {
         let topicIds: [String]
     }
 
+    /// Minuti di un giorno già portati avanti nei giorni prima.
+    struct Advanced {
+        var total = 0
+        var review = 0
+        var recovery: [String: Int] = [:]    // esame -> minuti
+        var study: [String: Int] = [:]       // esame -> minuti di studio ed esercizi
+        var topics: Set<String> = []         // argomenti studiati in anticipo
+
+        mutating func add(_ t: StudyTask) {
+            total += t.minutes
+            if let id = t.topicId, t.kind == .study || t.kind == .recovery { topics.insert(id) }
+            switch t.kind {
+            case .review: review += t.minutes
+            case .recovery: recovery[t.examId ?? "", default: 0] += t.minutes
+            default: study[t.examId ?? "", default: 0] += t.minutes
+            }
+        }
+    }
+
     static func round5(_ x: Double, _ lo: Int, _ hi: Int) -> Int {
         let v = Int((x / 5).rounded()) * 5
         return min(hi, max(lo, v))
@@ -128,7 +151,19 @@ struct Scheduler {
         var topicExams: [String: [Int]] = [:]
         for e in exams { for id in e.scope { topicExams[id, default: []].append(e.offset) } }
 
-        let caps: [Int] = (0...horizon).map { state.availability.minutes(on: Day.add(today, $0)) }
+        // Attività di oggi che restano: tutte, oppure (se si rigenera) quelle fatte e quelle anticipate.
+        let keptToday: [StudyTask] = (existingToday?.tasks ?? []).filter { t in
+            !regenerateToday || t.done || (t.advancedFrom != nil && t.topicId.map { topics[$0] != nil } ?? false)
+        }
+        // Dal giorno d'origine si toglie solo ciò che è stato fatto, o che oggi è ancora in programma.
+        var advanced: [String: Advanced] = [:]
+        for p in state.plan where p.day < today {
+            for t in p.tasks where t.done { if let from = t.advancedFrom { advanced[from, default: Advanced()].add(t) } }
+        }
+        for t in keptToday { if let from = t.advancedFrom { advanced[from, default: Advanced()].add(t) } }
+
+        let hours: [Int] = (0...horizon).map { state.availability.minutes(on: Day.add(today, $0)) }
+        let caps: [Int] = (0...horizon).map { max(0, hours[$0] - (advanced[Day.add(today, $0)]?.total ?? 0)) }
         let target = state.prefs.retentionTarget
         let maxCourses = max(1, state.prefs.maxCoursesPerDay)
         let quizSize = max(4, state.prefs.quizSize)
@@ -237,7 +272,8 @@ struct Scheduler {
             let dayKey = Day.add(today, d)
             var tasks: [StudyTask] = []
             var cap = caps[d]
-            var kept: [StudyTask] = []      // oggi, quando si rigenera: le attività già fatte
+            var kept: [StudyTask] = []      // oggi, quando si rigenera: le attività di oggi già fatte
+            let ahead = advanced[dayKey] ?? Advanced()      // di questo giorno, già portato avanti
             var counter = 0
             var used = Set<String>()
 
@@ -251,20 +287,25 @@ struct Scheduler {
                     same.tasks[i] = refreshed(same.tasks[i])
                     apply(same.tasks[i], day: 0)
                 }
-                same.capacity = caps[0]
+                same.capacity = caps[0] + same.advancedMinutes
                 same.note = state.availability.notes[dayKey]
                 days.append(same)
                 continue
             }
             if d == 0, let ex = existingToday {
-                kept = ex.tasks.filter { $0.done }
-                tasks = kept
+                tasks = keptToday
+                for i in tasks.indices where !tasks[i].done {       // anticipate e ancora da fare
+                    tasks[i] = refreshed(tasks[i])
+                    apply(tasks[i], day: 0)
+                }
+                // il lavoro anticipato è in più: non toglie tempo né corsi a quello di oggi
+                kept = tasks.filter { $0.advancedFrom == nil }
                 cap = max(0, cap - kept.reduce(0) { $0 + $1.minutes })
                 for t in kept where t.kind == .finalReview {
                     if let eid = t.examId { finalReviewed[eid, default: []].formUnion(t.topicIds ?? t.topicId.map { [$0] } ?? []) }
                 }
                 counter = 100
-                used = Set(kept.map(\.id))     // i nuovi id non devono ripetere quelli delle attività già fatte
+                used = Set(keptToday.map(\.id))     // i nuovi id non devono ripetere quelli delle attività tenute
             }
 
             func add(_ t: StudyTask) {
@@ -299,9 +340,10 @@ struct Scheduler {
             // 2. Finestra finale
             let windows = exams.filter { d >= $0.windowStart && d < $0.offset }
             if let fw = windows.first, cap > 0 {
-                var share = cap <= 120 ? cap : Int(Double(cap) * 0.75)
-                let k = fw.offset - d
                 let eid = fw.exam.id
+                let whole = cap + ahead.total
+                var share = min(cap, (whole <= 120 ? whole : Int(Double(whole) * 0.75)) - ahead.recovery[eid, default: 0])
+                let k = fw.offset - d
                 let unfinished = fw.scope.compactMap { topics[$0] }.filter { $0.studyRemaining > 0 }.sorted { $0.order < $1.order }
                 for t in unfinished where share >= 20 {
                     let m = min(t.studyRemaining, share)
@@ -359,7 +401,7 @@ struct Scheduler {
 
             // 3. Ripassi dilazionati
             if cap > 0 {
-                var budget = Int(Double(caps[d]) * 0.35) - kept.filter { $0.kind == .review }.reduce(0) { $0 + $1.minutes }
+                var budget = Int(Double(caps[d] + ahead.total) * 0.35) - ahead.review - kept.filter { $0.kind == .review }.reduce(0) { $0 + $1.minutes }
                 func nearest(_ id: String) -> Int? { topicExams[id]?.filter { $0 > d }.min() }
                 let due = topics.values.filter { t in
                     guard t.studied, t.last != d, nearest(t.id) != nil else { return false }
@@ -382,11 +424,13 @@ struct Scheduler {
             }
 
             // 4. Quiz quotidiani e test di preparazione
-            if cap >= 15 {
+            // Lo studio anticipato non toglie i quiz del giorno: si decide come se il suo tempo ci fosse ancora.
+            let slack = max(0, min(hours[d], cap + ahead.study.values.reduce(0, +)) - cap)
+            if cap + slack >= 15 {
                 let isSunday = Day.weekdayIndex(dayKey) == 6
                 var quizCourses: [String] = []
                 var added = kept.filter { $0.kind.isQuizLike }.count
-                let maxQuiz = cap >= 90 ? 2 : 1
+                let maxQuiz = cap + slack >= 90 ? 2 : 1
                 for e in exams where e.offset > d {
                     guard added < maxQuiz else { break }
                     let c = e.exam.courseId
@@ -396,7 +440,7 @@ struct Scheduler {
                     quizCourses.append(c)
                     if windows.contains(where: { $0.exam.courseId == c }) { continue }
                     added += 1
-                    if isSunday && state.prefs.weeklyDiagnostic && studiedWithQ.count >= 2 && cap >= 30 {
+                    if isSunday && state.prefs.weeklyDiagnostic && studiedWithQ.count >= 2 && cap + slack >= 30 {
                         add(StudyTask(id: newId(.diagnostic, c), day: dayKey, courseId: c, kind: .diagnostic, examId: e.exam.id,
                                       title: "Test di preparazione \(meta(c))",
                                       detail: "\(diagSize) domande su tutto ciò che hai studiato: misura la preparazione reale",
@@ -413,19 +457,22 @@ struct Scheduler {
 
             // 5. Studio nuovo ed esercizi (quote proporzionali all'urgenza, con crediti che si
             //    accumulano: un corso con poca urgenza riceve blocchi pieni a giorni alterni invece
-            //    di frammenti quotidiani troppo brevi)
-            if cap >= 30 {
+            //    di frammenti quotidiani troppo brevi). Si riparte la giornata intera, compreso ciò che è
+            //    stato anticipato, e poi lo si toglie: gli altri corsi tengono la loro parte.
+            let moved = ahead.study.filter { eid, _ in streams.contains { $0.exam.exam.id == eid && $0.exam.offset > d } }
+            let pool = cap + moved.values.reduce(0, +)
+            if pool >= 30 && cap >= (moved.isEmpty ? 30 : 15) {
                 func remaining(_ s: Stream) -> Int { s.topicIds.compactMap { topics[$0] }.reduce(0) { $0 + $1.remaining } }
                 var cands: [(stream: Stream, rate: Double, rem: Int)] = []
                 for s in streams where s.exam.offset > d {
-                    let rem = remaining(s)
+                    let rem = remaining(s) + moved[s.exam.exam.id, default: 0]
                     guard rem > 0 else { continue }
                     let dl = s.exam.deadline
                     let rate: Double
                     if dl < d {
                         rate = 100 + Double(rem)
                     } else {
-                        let avail = caps[d...min(dl, horizon)].reduce(0, +)
+                        let avail = caps[d...min(dl, horizon)].reduce(0, +) + ahead.total
                         rate = Double(rem) / Double(max(60, avail))
                     }
                     cands.append((s, rate, rem))
@@ -441,14 +488,14 @@ struct Scheduler {
                     chosen.append(c)
                 }
                 let total = chosen.reduce(0) { $0 + $1.rate }
-                for c in chosen { credits[c.stream.exam.exam.id, default: 0] += Double(cap) * c.rate / max(total, 0.0001) }
+                for c in chosen { credits[c.stream.exam.exam.id, default: 0] += Double(pool) * c.rate / max(total, 0.0001) }
                 var alloc: [String: Int] = [:]
-                var left = cap
+                var left = pool
                 for (i, c) in chosen.enumerated() {
                     guard left >= 30 else { break }
                     let eid = c.stream.exam.exam.id
                     let minBlock = min(45, c.rem)
-                    let share = Double(cap) * c.rate / max(total, 0.0001)
+                    let share = Double(pool) * c.rate / max(total, 0.0001)
                     // il flusso più urgente riceve sempre almeno la sua quota di oggi;
                     // gli altri ricevono i crediti accumulati quando bastano per un blocco pieno
                     let want = i == 0 ? max(share, credits[eid, default: 0], Double(minBlock)) : credits[eid, default: 0]
@@ -467,6 +514,19 @@ struct Scheduler {
                     alloc[eid, default: 0] += g
                     left -= g
                 }
+                if !moved.isEmpty {
+                    for (eid, m) in moved {
+                        alloc[eid] = max(0, alloc[eid, default: 0] - m)
+                        credits[eid, default: 0] -= Double(m)
+                    }
+                    var over = alloc.values.reduce(0, +) - cap
+                    for c in chosen.reversed() where over > 0 {
+                        let eid = c.stream.exam.exam.id
+                        let cut = min(over, alloc[eid, default: 0])
+                        alloc[eid, default: 0] -= cut
+                        over -= cut
+                    }
+                }
                 for c in chosen {
                     let eid = c.stream.exam.exam.id
                     guard var left = alloc[eid], left >= 15 else { continue }
@@ -482,7 +542,9 @@ struct Scheduler {
                             used += m
                         }
                         guard let t1 = topics[id] else { continue }
-                        if t1.studied && t1.practiceRemaining > 0 && t1.studiedDay != d && left >= 15 {
+                        // gli esercizi vengono dal giorno dopo lo studio (per ciò che è stato anticipato,
+                        // dal giorno dopo quello in cui era previsto)
+                        if t1.studied && t1.practiceRemaining > 0 && t1.studiedDay != d && !ahead.topics.contains(id) && left >= 15 {
                             var m = min(left, t1.practiceRemaining)
                             if t1.practiceRemaining - m < 15 { m = t1.practiceRemaining }
                             add(StudyTask(id: newId(.practice, id), day: dayKey, courseId: t1.courseId, kind: .practice, topicId: id,
@@ -512,8 +574,10 @@ struct Scheduler {
             if !(d == 0 && existingToday != nil) {
                 tasks.sort { (order[$0.kind] ?? 9) < (order[$1.kind] ?? 9) }
             }
-            days.append(DayPlan(day: dayKey, capacity: caps[d], tasks: tasks, frozen: d == 0,
-                                note: state.availability.notes[dayKey]))
+            var plan = DayPlan(day: dayKey, capacity: caps[d], tasks: tasks, frozen: d == 0,
+                               note: state.availability.notes[dayKey])
+            plan.capacity += plan.advancedMinutes
+            days.append(plan)
         }
         return Result(days: days, projections: projections)
     }

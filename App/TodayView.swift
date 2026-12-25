@@ -70,6 +70,9 @@ struct TodayView: View {
             TaskListCard(pending: pending.filter { $0.id != hero?.id }, done: work.filter(\.done),
                          quiz: $quiz, completion: $completion)
         }
+        if pending.isEmpty && !(plan?.tasks.contains { $0.kind == .exam } ?? false) {
+            AdvanceCard(freeDay: work.isEmpty)
+        }
     }
 
     @ViewBuilder var side: some View {
@@ -282,6 +285,72 @@ struct NewTopicsCard: View {
     }
 }
 
+// MARK: - Anticipare il lavoro dei prossimi giorni
+
+/// A giornata finita (o libera): portarsi avanti, solo se lo si vuole.
+struct AdvanceCard: View {
+    @EnvironmentObject var model: AppModel
+    let freeDay: Bool
+
+    var body: some View {
+        let offers = model.state.advanceOffers(today: model.today)
+        if let all = offers.last {
+            let day = model.dayName(all.day)
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "forward.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(freeDay ? "Vuoi portarti avanti?" : "Hai ancora tempo?").font(.headline)
+                            Text(day == "domani" ? "Puoi anticipare a oggi una parte di domani: domani avrai altrettanto tempo in meno."
+                                                 : "Puoi anticipare a oggi una parte di \(day): quel giorno avrai altrettanto tempo in meno.")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(offers) { o in
+                            Button(AdvanceMenu.label(o, all: all)) { withAnimation(.snappy) { model.advance(o) } }
+                                .help(AdvanceMenu.contents(o, model: model))
+                        }
+                    }
+                    .padding(.leading, 34)
+                }
+            }
+        }
+    }
+}
+
+/// Lo stesso, in un menu: nel riquadro «Domani», in qualunque momento della giornata.
+struct AdvanceMenu: View {
+    @EnvironmentObject var model: AppModel
+
+    static func label(_ o: AdvanceOffer, all: AdvanceOffer) -> String {
+        o == all && all.tasks.count > 1 ? "Tutto · \(formatMinutes(o.minutes))" : formatMinutes(o.minutes)
+    }
+
+    @MainActor static func contents(_ o: AdvanceOffer, model: AppModel) -> String {
+        o.tasks.map { "\(model.state.short($0.courseId)) · \($0.kind.label) · \($0.title) (\(formatMinutes($0.minutes)))" }.joined(separator: "\n")
+    }
+
+    var body: some View {
+        let offers = model.state.advanceOffers(today: model.today)
+        if let all = offers.last {
+            let day = model.dayName(all.day)
+            Menu {
+                ForEach(offers) { o in
+                    Button(Self.label(o, all: all)) { withAnimation(.snappy) { model.advance(o) } }
+                }
+            } label: {
+                Label(day == "domani" ? "Anticipa a oggi" : "Anticipa da \(day)", systemImage: "forward")
+            }
+            .fixedSize()
+            .help("Porta a oggi una parte del lavoro: quel giorno avrai altrettanto tempo in meno")
+        }
+    }
+}
+
 // MARK: - Attività corrente
 
 struct NowCard: View {
@@ -313,6 +382,13 @@ struct NowCard: View {
                 CourseTag(courseId: task.courseId).font(.caption)
                 Text(task.kind.label).font(.caption).foregroundStyle(.secondary)
                 if task.isFinalChunk && task.kind == .study { Pill(text: "ultimo blocco", tint: .green) }
+                if let from = task.advancedFrom {
+                    Pill(text: running ? "anticipata da \(model.dayName(from))" : "anticipata", tint: .accentColor, symbol: "forward.fill")
+                    if !running {
+                        Button("Rimetti a \(model.dayName(from))") { withAnimation(.snappy) { model.putBack(task) } }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                }
                 Spacer()
                 Label(formatMinutes(task.minutes), systemImage: "clock").font(.callout).foregroundStyle(.secondary)
             }
@@ -504,6 +580,7 @@ struct TaskLine: View {
                     Image(systemName: task.kind.symbol)
                     Text(task.kind.label)
                     if task.isFinalChunk && task.kind == .study { Text("· ultimo blocco").foregroundStyle(.green) }
+                    if let from = task.advancedFrom { Text("· anticipata da \(model.dayName(from))").foregroundStyle(Color.accentColor) }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -550,6 +627,9 @@ struct TaskLine: View {
                 }
             }
             if !task.done { Button("Segna come fatta senza valutazione") { model.setTask(task, done: true) } }
+            if !task.done, let from = task.advancedFrom {
+                Button("Rimetti a \(model.dayName(from))") { withAnimation(.snappy) { model.putBack(task) } }
+            }
         }
     }
 }
@@ -737,12 +817,21 @@ struct TomorrowPanel: View {
                                 Text(t.title).font(.callout).lineLimit(1)
                                 Spacer()
                                 if t.kind != .exam { Text("\(t.minutes)′").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                                if model.state.canAdvance(t, today: model.today) {
+                                    Button { withAnimation(.snappy) { model.advance(AdvanceOffer(day: p.day, tasks: [t])) } } label: {
+                                        Image(systemName: "forward")
+                                    }
+                                    .buttonStyle(.borderless).controlSize(.small)
+                                    .help("Anticipa a oggi «\(t.title)»")
+                                    .accessibilityLabel("Anticipa a oggi \(t.title)")
+                                }
                             }
                         }
                     }
                     .padding(14)
                     .cardStyle()
                 }
+                AdvanceMenu().controlSize(.small)
             }
         }
     }
